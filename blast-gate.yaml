@@ -3,7 +3,7 @@ substitutions:
   friendly_name: "Blast Gate #"
   min_level: 3%
   max_level: 11.325%
-  default_open: false
+  default_open: False
 
 esphome:
   name: "${device_name}"
