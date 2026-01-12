@@ -1,0 +1,320 @@
+substitutions:
+  name: "blast-gate-#"
+  friendly_name: "Blast Gate #"
+  min_level: 3%
+  max_level: 11.325%
+  default_open: false
+
+esphome:
+  name: "${device_name}"
+  friendly_name: "${friendly_name}"
+  on_boot:
+    priority: 400
+    then:
+      - servo.write:
+          id: valve
+          level: !lambda return id(open_position)/100;
+      - light.turn_on:
+          id: statusA
+          red: 0
+          green: 0
+          blue: 100%
+          effect: Connecting
+      - light.turn_on:
+          id: statusB
+          red: 0
+          green: 0
+          blue: 100%
+          effect: Connecting
+
+esp8266:
+  board: d1_mini
+
+# Enable logging
+logger:
+
+# Enable Home Assistant API
+api:
+
+ota:
+
+wifi:
+  power_save_mode: NONE
+  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  ap:
+
+  on_disconnect:
+    then:
+      - light.turn_on:
+          id: statusA
+          red: 0
+          green: 0
+          blue: 100%
+          effect: Connecting
+      - light.turn_on:
+          id: statusB
+          red: 0
+          green: 0
+          blue: 100%
+          effect: Connecting
+
+  on_connect:
+    then:
+      - light.turn_on:
+          id: statusA
+          effect: "None"
+          brightness: 100%
+          red: 0%
+          green: 0%
+          blue: 100%
+      - light.turn_on:
+          id: statusB
+          effect: "None"
+          brightness: 100%
+          red: 0%
+          green: 0%
+          blue: 100%
+      - delay: 4s
+      - servo.write:
+          id: valve
+          level: !lambda return id(open_position);
+      - if:
+          condition: lambda: 'return ${default_open};'
+          then:
+            - script.execute:
+                id: open_valve
+          else:
+            - script.execute:
+                id: close_valve
+
+captive_portal:
+
+# Define servo positions and state
+globals:
+  - id: open_position
+    type: float
+    initial_value: "100.0" # 180° position
+  - id: closed_position
+    type: float
+    initial_value: "0.0" # 0° position
+  - id: servo_state
+    type: bool
+    initial_value: "false" # Default: closed
+
+# PWM output for servo
+output:
+  - platform: esp8266_pwm
+    id: pwm_output
+    pin: 2
+    frequency: 50 Hz
+
+# Servo configuration covering full range
+servo:
+  - id: valve
+    output: pwm_output
+    min_level: "${min_level}" # 0° position
+    max_level: "${max_level}" # 180° position
+    auto_detach_time: 5s # Release after 5s
+    # transition_length: "return !id(transition_time);"
+
+script:
+  - id: open_valve
+    then:
+      - if:
+          condition:
+            wifi.connected:
+          then:
+            - light.turn_on:
+                id: statusA
+                brightness: 1
+                red: 1
+                green: 1
+                blue: 0
+                transition_length: 0s
+            - light.turn_on:
+                id: statusB
+                brightness: 1
+                red: 1
+                green: 1
+                blue: 0
+                transition_length: 0s
+            - servo.write:
+                id: valve
+                level: !lambda return id(open_position)/100;
+            - delay: 1.25s
+            - globals.set:
+                id: servo_state
+                value: "true"
+            - light.control:
+                id: statusA
+                effect: "None"
+            - light.control:
+                id: statusB
+                effect: "None"
+            - light.turn_on:
+                id: statusA
+                brightness: 1
+                red: 0
+                green: 1
+                blue: 0
+                transition_length: 0s
+            - light.turn_on:
+                id: statusB
+                brightness: 1
+                red: 0
+                green: 1
+                blue: 0
+                transition_length: 0s
+
+  - id: close_valve
+    then:
+      - if:
+          condition:
+            wifi.connected:
+          then:
+            - light.turn_on:
+                id: statusA
+                brightness: 1
+                red: 1
+                green: 1
+                blue: 0
+                transition_length: 0s
+            - light.turn_on:
+                id: statusB
+                brightness: 1
+                red: 1
+                green: 1
+                blue: 0
+                transition_length: 0s
+            - servo.write:
+                id: valve
+                level: !lambda return id(closed_position)/100;
+            - delay: 1s
+            - globals.set:
+                id: servo_state
+                value: "false"
+            - light.control:
+                id: statusA
+                effect: "None"
+            - light.control:
+                id: statusB
+                effect: "None"
+            - light.turn_on:
+                id: statusA
+                brightness: 1
+                red: 1
+                green: 0
+                blue: 0
+                transition_length: 0s
+            - light.turn_on:
+                id: statusB
+                brightness: 1
+                red: 1
+                green: 0
+                blue: 0
+                transition_length: 0s
+
+# Buttons to toggle valve state
+binary_sensor:
+  - platform: gpio # Remote button on pin D2
+    pin:
+      number: GPIO4
+      mode: INPUT_PULLUP
+      inverted: True
+    name: "Remote Button"
+    on_press:
+      then:
+        - if:
+            condition:
+              lambda: "return !id(servo_state);"
+            then:
+              - script.execute:
+                  id: open_valve
+
+  - platform: gpio # Valve button on pin D1
+    pin:
+      number: GPIO5
+      mode: INPUT_PULLUP
+      inverted: True
+    name: "Valve Button"
+    on_press:
+      then:
+        - if:
+            condition:
+              lambda: "return !id(servo_state);"
+            then:
+              - script.execute:
+                  id: open_valve
+
+# Home Assistant switch to control valve
+switch:
+  - platform: template
+    id: servo_switch
+    name: "Valve"
+    lambda: "return id(servo_state);"
+    turn_on_action:
+      - script.execute:
+          id: open_valve
+    turn_off_action:
+      - script.execute:
+          id: close_valve
+
+light:
+  - platform: neopixelbus
+    internal: true
+    type: GRB
+    id: statusA
+    variant: WS2812X
+    pin: GPIO15
+    num_leds: 6
+    effects:
+      - strobe:
+          name: Transition
+          colors:
+            - state: True
+              brightness: 100%
+              red: 100%
+              green: 100%
+              blue: 0%
+              duration: 50ms
+            - state: True
+              brightness: 0%
+              red: 0%
+              green: 0%
+              blue: 1%
+              duration: 50ms
+      - pulse:
+          name: Connecting
+          transition_length: 0.2s
+          update_interval: 0.2s
+          min_brightness: 0%
+          max_brightness: 100%
+  - platform: neopixelbus
+    internal: true
+    type: GRB
+    id: statusB
+    variant: WS2812X
+    pin: GPIO13
+    num_leds: 6
+    effects:
+      - strobe:
+          name: Transition
+          colors:
+            - state: True
+              brightness: 100%
+              red: 100%
+              green: 100%
+              blue: 0%
+              duration: 50ms
+            - state: True
+              brightness: 0%
+              red: 0%
+              green: 0%
+              blue: 1%
+              duration: 50ms
+      - pulse:
+          name: Connecting
+          transition_length: 0.2s
+          update_interval: 0.2s
+          min_brightness: 0%
+          max_brightness: 100%
