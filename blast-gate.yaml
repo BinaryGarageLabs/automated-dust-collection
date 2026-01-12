@@ -79,7 +79,8 @@ wifi:
           id: valve
           level: !lambda return id(open_position);
       - if:
-          condition: lambda: 'return ${default_open};'
+          condition:
+            lambda: "return ${default_open};"
           then:
             - script.execute:
                 id: open_valve
